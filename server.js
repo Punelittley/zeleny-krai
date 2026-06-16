@@ -3,6 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const cookieParser = require('cookie-parser');
 const http = require('http');
 const https = require('https');
@@ -80,19 +81,47 @@ const upload = multer({ storage: storage });
 
 const PORT = process.env.PORT || 3000;
 
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+function resolveDataDir() {
+  const tmpFallback = path.join(os.tmpdir(), 'green-krai-data');
+  const preferred = (process.env.DATA_DIR || '').trim() || tmpFallback;
+  const candidates = preferred === tmpFallback ? [preferred] : [preferred, tmpFallback];
+
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      if (dir !== preferred) {
+        console.warn(`[data] Using fallback directory: ${dir}`);
+      }
+      return dir;
+    } catch (e) {
+      console.warn(`[data] Directory not writable: ${dir} (${e.code || e.message})`);
+    }
+  }
+
+  throw new Error('No writable data directory available');
+}
+
+const DATA_DIR = resolveDataDir();
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const SERVICES_FILE = path.join(DATA_DIR, 'services.json');
 const SUPPORT_CHATS_FILE = path.join(DATA_DIR, 'support_chats.json');
 const SUPPORT_BRIDGE_FILE = path.join(DATA_DIR, 'support_bridge.json');
 
-if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-if (!fs.existsSync(USERS_FILE)) fs.writeFileSync(USERS_FILE, '[]');
-if (!fs.existsSync(ORDERS_FILE)) fs.writeFileSync(ORDERS_FILE, '[]');
-if (!fs.existsSync(SERVICES_FILE)) fs.writeFileSync(SERVICES_FILE, '[]');
-if (!fs.existsSync(SUPPORT_CHATS_FILE)) fs.writeFileSync(SUPPORT_CHATS_FILE, '[]');
-if (!fs.existsSync(SUPPORT_BRIDGE_FILE)) fs.writeFileSync(SUPPORT_BRIDGE_FILE, '{}');
+function initDataFile(filePath, defaultContent) {
+  try {
+    if (!fs.existsSync(filePath)) fs.writeFileSync(filePath, defaultContent);
+  } catch (e) {
+    console.warn(`[data] Could not init ${filePath}:`, e.message);
+  }
+}
+
+initDataFile(USERS_FILE, '[]');
+initDataFile(ORDERS_FILE, '[]');
+initDataFile(SERVICES_FILE, '[]');
+initDataFile(SUPPORT_CHATS_FILE, '[]');
+initDataFile(SUPPORT_BRIDGE_FILE, '{}');
 
 const VK_GROUP_TOKEN = (process.env.VK_GROUP_TOKEN || '').trim();
 const VK_CONFIRMATION_TOKEN = (process.env.VK_CONFIRMATION_TOKEN || '').trim();
